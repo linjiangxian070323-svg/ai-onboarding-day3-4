@@ -1,3 +1,6 @@
 node_modules/
+.env
+**/.env
+Day5/code/data/*.db*
 *.log
 .DS_Store

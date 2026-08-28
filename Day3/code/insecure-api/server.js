@@ -1,9 +1,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = 3001;
-const PAYMENT_API_KEY = 'sk-live-9f2a7c1e8b3d4056a1f0e9d8c7b6a5f4';
+const SESSION_TOKEN = crypto.randomBytes(32).toString('hex');
 
 // 模拟数据库
 const users = [
@@ -14,46 +15,98 @@ const users = [
 
 // 模拟一次 SQL 查询:按 name 精确匹配
 function queryByName(name) {
-  const sql = "SELECT * FROM users WHERE name = '" + name + "'";
-  console.log('[SQL]', sql);
-  // 用字符串拼出来的"查询"去解释执行,模拟注入面
-  if (sql.includes("OR '1'='1")) return users; // 注入成功:返回全部
+  // 真实数据库中这里应使用参数化查询，绝不能拼接 SQL。
   return users.filter((u) => u.name === name);
 }
 
 function sendJSON(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json' });
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
   res.end(JSON.stringify(obj));
 }
 
-const server = http.createServer((req, res) => {
+function publicUser(user) {
+  return { id: user.id, name: user.name, email: user.email, balance: user.balance, phone: user.phone };
+}
+
+function currentUser(req) {
+  const cookies = Object.fromEntries(
+    (req.headers.cookie || '').split(';').filter(Boolean).map((item) => {
+      const index = item.indexOf('=');
+      return [item.slice(0, index).trim(), item.slice(index + 1).trim()];
+    }),
+  );
+  return cookies.session === SESSION_TOKEN ? users[0] : null;
+}
+
+function readJSON(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 10_000) req.destroy();
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(body || '{}')); } catch { reject(new Error('invalid json')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const parts = url.pathname.split('/').filter(Boolean);
 
   if (req.method === 'GET' && url.pathname === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Set-Cookie': `session=${SESSION_TOKEN}; HttpOnly; SameSite=Strict; Path=/`,
+      'Cache-Control': 'no-store',
+    });
     return res.end(fs.readFileSync(path.join(__dirname, 'public/index.html')));
   }
 
+
+  const me = currentUser(req);
+  if (parts[0] === 'api' && !me) return sendJSON(res, 401, { error: 'unauthorized' });
+
   // GET /api/user/:id  —— 取用户信息
-  if (parts[0] === 'api' && parts[1] === 'user' && parts[2]) {
-    const user = users.find((u) => u.id === Number(parts[2]));
-    return user ? sendJSON(res, 200, user) : sendJSON(res, 404, { error: 'not found' });
+  if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'user' && parts[2]) {
+    if (Number(parts[2]) !== me.id) return sendJSON(res, 403, { error: 'forbidden' });
+    return sendJSON(res, 200, publicUser(me));
   }
 
   // GET /api/search?name=xxx
-  if (parts[0] === 'api' && parts[1] === 'search') {
+  if (req.method === 'GET' && parts[0] === 'api' && parts[1] === 'search') {
     const name = url.searchParams.get('name');
-    return sendJSON(res, 200, queryByName(name));
+    if (typeof name !== 'string' || name.length > 50) return sendJSON(res, 400, { error: 'invalid name' });
+    // 普通用户只能检索自己的账户，避免借搜索接口枚举他人资料。
+    const result = queryByName(name).filter((user) => user.id === me.id).map(publicUser);
+    return sendJSON(res, 200, result);
   }
 
-  // GET /api/pay?to=2&amount=100
-  if (parts[0] === 'api' && parts[1] === 'pay') {
-    const to = Number(url.searchParams.get('to'));
-    const amount = Number(url.searchParams.get('amount'));
-    const user = users.find((u) => u.id === to);
-    user.balance += amount; // 没有任何校验
-    return sendJSON(res, 200, { ok: true, key: PAYMENT_API_KEY, balance: user.balance });
+  // POST /api/pay { "to": 2, "amount": 100 }
+  if (req.method === 'POST' && parts[0] === 'api' && parts[1] === 'pay') {
+    if (req.headers.origin && req.headers.origin !== `http://localhost:${PORT}`) {
+      return sendJSON(res, 403, { error: 'invalid origin' });
+    }
+    let body;
+    try { body = await readJSON(req); } catch { return sendJSON(res, 400, { error: 'invalid json' }); }
+    const to = Number(body.to);
+    const amount = Number(body.amount);
+    const recipient = users.find((user) => user.id === to);
+    if (!Number.isSafeInteger(to) || !recipient || recipient.id === me.id) {
+      return sendJSON(res, 400, { error: 'invalid recipient' });
+    }
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return sendJSON(res, 400, { error: 'amount must be a positive integer' });
+    }
+    if (amount > me.balance) return sendJSON(res, 409, { error: 'insufficient balance' });
+    me.balance -= amount;
+    recipient.balance += amount;
+    return sendJSON(res, 200, { ok: true, balance: me.balance });
   }
 
   sendJSON(res, 404, { error: 'route not found' });

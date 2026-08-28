@@ -17,7 +17,8 @@
     document.getElementById('uid').textContent = CURRENT_UID;
 
     async function loadMe() {
-      const data = await (await fetch('/api/user/' + CURRENT_UID)).json();
+      const response = await fetch('/api/user/' + CURRENT_UID, { credentials: 'same-origin' });
+      const data = await response.json();
       document.getElementById('out').textContent = JSON.stringify(data, null, 2);
     }
   </script>

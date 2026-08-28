@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="使用 Sync Labs API 创建自然的音画同步视频">
+  <title>Sync Studio · AI 对口型</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div>
+  <div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Sync Studio 首页">
+        <span class="brand-mark"><i></i><i></i><i></i></span>
+        <span>SYNC <b>STUDIO</b></span>
+      </a>
+      <div id="keyBadge" class="key-badge checking"><span></span>正在检查服务</div>
+    </header>
+
+    <section class="hero">
+      <div class="eyebrow">LIPSYNC WORKSPACE · 05</div>
+      <h1>让声音，<em>恰好对上表情。</em></h1>
+      <p>输入一段人物视频和目标音频，Sync Labs 会生成自然匹配口型的新视频。</p>
+    </section>
+
+    <section class="workspace">
+      <form id="generateForm" class="control-panel">
+        <div class="panel-heading">
+          <div><span class="step">01</span><h2>准备素材</h2></div>
+          <span class="model-pill">lipsync-2</span>
+        </div>
+
+        <label for="videoUrl">人物视频 URL <small>MP4 / MOV · 需要公网可访问</small></label>
+        <div class="url-field">
+          <span>VIDEO</span>
+          <input id="videoUrl" name="videoUrl" type="url" required autocomplete="url"
+            placeholder="https://example.com/person.mp4"
+            value="https://assets.sync.so/docs/example-video.mp4">
+        </div>
+        <div id="videoPreview" class="media-preview empty"><span>视频预览</span></div>
+
+        <label for="audioUrl">目标音频 URL <small>WAV / MP3 · 建议使用清晰人声</small></label>
+        <div class="url-field">
+          <span>AUDIO</span>
+          <input id="audioUrl" name="audioUrl" type="url" required autocomplete="url"
+            placeholder="https://example.com/voice.wav"
+            value="https://assets.sync.so/docs/example-audio.wav">
+        </div>
+        <audio id="audioPreview" controls preload="metadata"></audio>
+
+        <label class="cost-check">
+          <input id="costConfirm" type="checkbox" required>
+          <span>我知道点击生成会消耗 Sync 账户额度</span>
+        </label>
+
+        <button id="submitButton" class="primary" type="submit">
+          <span>开始生成</span><b>→</b>
+        </button>
+        <p class="security-note">API key 仅由本机服务端读取，不会发送到这个页面。</p>
+      </form>
+
+      <section class="result-panel" aria-live="polite">
+        <div class="panel-heading">
+          <div><span class="step">02</span><h2>生成结果</h2></div>
+          <span id="statusPill" class="status-pill idle">等待素材</span>
+        </div>
+
+        <div id="resultStage" class="result-stage idle">
+          <div id="emptyState" class="empty-state">
+            <div class="orbit"><span></span></div>
+            <h3>你的成片会出现在这里</h3>
+            <p>任务提交后，页面会自动追踪<br>排队、生成和完成状态。</p>
+          </div>
+          <div id="progressState" class="progress-state" hidden>
+            <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <strong id="progressTitle">正在提交任务</strong>
+            <p id="progressText">正在把素材交给 Sync Labs…</p>
+            <div class="progress-track"><span id="progressBar"></span></div>
+            <small id="jobId"></small>
+          </div>
+          <div id="errorState" class="error-state" hidden>
+            <span>!</span><h3>生成没有完成</h3><p id="errorText"></p>
+          </div>
+          <video id="resultVideo" controls playsinline hidden></video>
+        </div>
+
+        <div class="result-footer">
+          <span>异步生成</span><span>自动轮询</span><span>安全代理</span>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
